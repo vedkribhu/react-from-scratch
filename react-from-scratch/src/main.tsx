@@ -146,6 +146,10 @@ function workLoop(deadline: IdleDeadline) {
     shouldYield = deadline.timeRemaining() < 1
   }
 
+  if (!nextUnitOfWork && wipRoot) {
+    commitRoot();
+  }
+
   requestIdleCallback(workLoop)
 }
 
@@ -229,9 +233,9 @@ function performUnitWork (fiber: FiberType): FiberType | null {
     fiber.dom = createDom(fiber)
   }
 
-  if (fiber.parent && fiber.parent.dom) {
-    fiber.parent.dom.appendChild(fiber.dom)
-  }
+  // if (fiber.parent && fiber.parent.dom) {
+  //   fiber.parent.dom.appendChild(fiber.dom)
+  // }
 
   const elements = (fiber.props.children as unknown as DidactElementType[])
   let index = 0
@@ -272,15 +276,17 @@ function performUnitWork (fiber: FiberType): FiberType | null {
   return null;
 }
 
+let wipRoot: FiberType | null;
 
 const render = (element: DidactElementType, container: Node) => {
-  nextUnitOfWork = {
+  wipRoot = {
     dom: container,
     type: '',
     props: {
       children: [element],
     },
   }
+  nextUnitOfWork = wipRoot;
 }
 
 const element = Didact.createElement(
@@ -289,6 +295,22 @@ const element = Didact.createElement(
   Didact.createElement("h1", null, "bar"),
   // Didact.createElement("b")
 );
+
+function commitRoot () {
+  commitWork(wipRoot);
+  wipRoot = null;
+}
+
+function commitWork (fiber: FiberType | null) {
+  if (!fiber) {return; }
+
+  if (fiber.parent?.dom) {
+    fiber.parent!.dom?.appendChild(fiber.dom!);
+  }
+
+  if (fiber.child) { commitWork(fiber.child) }
+  if (fiber.sibling) { commitWork(fiber.sibling) }
+}
 
 const container = document.getElementById("root");
 requestIdleCallback(workLoop);
