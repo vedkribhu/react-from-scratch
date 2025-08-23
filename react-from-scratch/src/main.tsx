@@ -132,15 +132,14 @@
 // performance issues with main thread being blocked unless rendering completes
 //     ---------------------------  SECTION BEGIN ---------------------------
 
-type WorkType = null | (() => void);
 
-let nextUnitOfWork: WorkType = null
+let nextUnitOfWork: FiberType | null = null
 
 
 function workLoop(deadline: IdleDeadline) {
   let shouldYield = false
   while (nextUnitOfWork && !shouldYield) {
-    nextUnitOfWork = performUnitOfWork(
+    nextUnitOfWork = performUnitWork(
       nextUnitOfWork
     )
 
@@ -197,27 +196,91 @@ const Didact = {
 //   </div>
 // )
 
-const render = (element: DidactElementType, container: Node) => {
-  let dom: Node;
 
-  if (element.type === 'TEXT_ELEMENT') {
-    dom = document.createTextNode("")
-  } else {
-    dom = document.createElement(element.type);
+function createDom(fiber: FiberType) {
+  const dom =
+    fiber.type == "TEXT_ELEMENT"
+      ? document.createTextNode("")
+      : document.createElement(fiber.type)
+
+  const isProperty = (key: string) => key !== "children"
+  Object.keys(fiber.props)
+    .filter(isProperty)
+    .forEach(name => {
+
+      // @ts-expect-error Dynamic assignment issue
+      dom[name] = fiber.props[name]
+    })
+
+  return dom
+}
+
+type FiberType = {
+  type: string,
+  props: DidactElementType['props'],
+  parent?: FiberType,
+  dom: Node | null,
+  sibling?: FiberType,
+  child?: FiberType 
+}
+
+function performUnitWork (fiber: FiberType): FiberType | null {
+  if (!fiber.dom) {
+    fiber.dom = createDom(fiber)
   }
 
-  Object.keys(element.props).forEach((key) => {
-    if (key === 'children') {return; }
+  if (fiber.parent && fiber.parent.dom) {
+    fiber.parent.dom.appendChild(fiber.dom)
+  }
 
-    // @ts-expect-error
-    dom[key] = element.props[key]
-  });
+  const elements = (fiber.props.children as unknown as DidactElementType[])
+  let index = 0
+  let prevSibling = null
 
-  (element.props?.children as unknown as DidactElementType[])?.forEach?.((child) => {
-    render(child, dom);
-  })
+  while (index < elements.length) {
+    const element = elements[index]
+
+    const newFiber: FiberType = {
+      type: element.type,
+      props: element.props,
+      parent: fiber,
+      dom: null,
+    }
+
+    if (index === 0) {
+      fiber.child = newFiber
+    } else if (prevSibling) {
+      prevSibling.sibling = newFiber
+    }
+
+    prevSibling = newFiber
+    index++
+  }
+
+  if (fiber.child) {
+    return fiber.child
+  }
   
-  container.appendChild(dom);
+  let nextFiber: FiberType | undefined = fiber
+  while (nextFiber) {
+    if (nextFiber.sibling) {
+      return nextFiber.sibling
+    }
+    nextFiber = nextFiber.parent
+  }
+
+  return null;
+}
+
+
+const render = (element: DidactElementType, container: Node) => {
+  nextUnitOfWork = {
+    dom: container,
+    type: '',
+    props: {
+      children: [element],
+    },
+  }
 }
 
 const element = Didact.createElement(
@@ -228,6 +291,6 @@ const element = Didact.createElement(
 );
 
 const container = document.getElementById("root");
-
+requestIdleCallback(workLoop);
 render(element, container!);
     // ---------------------------  SECTION END ---------------------------
