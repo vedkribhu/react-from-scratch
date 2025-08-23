@@ -133,8 +133,15 @@
 //     ---------------------------  SECTION BEGIN ---------------------------
 
 type WorkType = null | (() => void);
+type DomElement = Node;
 
-let nextUnitOfWork: WorkType = null
+type FiberType = {
+  element: DidactElementType; 
+  dom?: Node;
+  parentFiber: FiberType | null;
+}
+
+let nextUnitOfWork: FiberType | null = null;
 
 
 function workLoop(deadline: IdleDeadline) {
@@ -197,8 +204,8 @@ const Didact = {
 //   </div>
 // )
 
-const render = (element: DidactElementType, container: Node) => {
-  let dom: Node;
+const createDomElement = (element: DidactElementType): Node => {
+  let dom: DomElement;
 
   if (element.type === 'TEXT_ELEMENT') {
     dom = document.createTextNode("")
@@ -209,15 +216,88 @@ const render = (element: DidactElementType, container: Node) => {
   Object.keys(element.props).forEach((key) => {
     if (key === 'children') {return; }
 
-    // @ts-expect-error
+    // @ts-expect-error dynamic setting
     dom[key] = element.props[key]
   });
 
-  (element.props?.children as unknown as DidactElementType[])?.forEach?.((child) => {
-    render(child, dom);
-  })
+  return dom;
+}
+
+function findFiberFromDomNode () {
   
-  container.appendChild(dom);
+}
+
+const render = (element: DidactElementType, container: Node) => {
+  nextUnitOfWork = {
+    element: element, 
+    parentFiber: null,
+  }
+
+  
+  // const domNode = createDomElement(element);
+
+  // (element.props?.children as unknown as DidactElementType[])?.forEach?.((child) => {
+  //   render(child, domNode);
+  // })
+  
+  // container.appendChild(domNode);
+}
+
+function getNextSibling (node: DidactElementType) {
+  const siblingArray = (node.props as unknown as { children: DidactElementType[]}).children;
+  const elementIndex = siblingArray.findIndex((element) => element === node);
+
+  return siblingArray[elementIndex + 1]
+}
+
+
+
+function performUnitOfWork(fiber: FiberType): FiberType {
+
+  
+  const domElement = createDomElement(fiber.element);
+  fiber.parentDom?.appendChild(domElement)
+
+  // check if it has a child
+  const childElements = (fiber.element.props as unknown as { children: DidactElementType[]}).children;
+
+  if (childElements.length > 0) {
+    return {
+      element: childElements[0],
+      parentDom: domElement,
+      parent: fiber.element,
+      grandParentDom: fiber.parentDom
+    }
+  }
+
+  const nextSibling = getNextSibling(fiber.element);
+
+  // check if it has sibling
+  if (nextSibling) {
+    return {
+      element: nextSibling,
+      parent: fiber.parent,
+      parentDom: fiber.parentDom,
+      grandParentDom: fiber.parentDom
+    }
+  }
+
+  let nextParent = fiber.parent;
+
+  while (nextParent) {
+    const uncleNode = getNextSibling(nextParent);
+    if (uncleNode) {
+      return {
+        element: uncleNode,
+        parent: nextParent.parent,
+        parentDom: nextParent.grandParentDom,
+      }
+    }
+  } 
+
+
+
+
 }
 
 const element = Didact.createElement(
